@@ -1,0 +1,55 @@
+services:
+  flyway:
+    image: flyway/flyway:10
+    command: migrate
+    environment:
+      FLYWAY_URL: ${FLYWAY_URL}
+      FLYWAY_USER: ${DB_USERNAME}
+      FLYWAY_PASSWORD: ${DB_PASSWORD}
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_CONNECT_RETRIES: 15
+    volumes:
+      - ./backend/db/migrations:/flyway/sql:ro
+
+  backend:
+    image: ${ECR_BACKEND_IMAGE}
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+    environment:
+      PORT: "8080"
+      DB_SECRET_NAME: ${DB_SECRET_NAME}
+      AWS_REGION: ${AWS_REGION}
+      S3_BUCKET: ${S3_BUCKET}
+      CLOUDFRONT_BASE_URL: ${CLOUDFRONT_BASE_URL}
+      COGNITO_ISSUER: ${COGNITO_ISSUER}
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: /roastery/backend
+        awslogs-stream: backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  frontend:
+    image: ${ECR_FRONTEND_IMAGE}
+    depends_on:
+      - backend
+    environment:
+      NEXT_PUBLIC_API_URL: ${BACKEND_URL}
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION}
+        awslogs-group: /roastery/frontend
+        awslogs-stream: frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"

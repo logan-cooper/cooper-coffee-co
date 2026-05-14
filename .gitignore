@@ -1,0 +1,40 @@
+# Go
+backend/bin/
+backend/*.exe
+backend/*.test
+backend/coverage.out
+
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+*.tfstate
+*.tfstate.backup
+*.tfplan
+infra/envs/dev/terraform.tfvars
+!infra/envs/dev/terraform.tfvars.example
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env.local
+frontend/.env.*.local
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Docker
+docker-compose.override.yml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo

@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and fill in values
+# terraform.tfvars is gitignored — never commit it
+
+aws_region  = "us-east-1"
+project     = "roastery"
+environment = "dev"
+
+availability_zones = ["us-east-1a", "us-east-1b"]
+
+db_name     = "coffee"
+db_username = "coffeeadmin"
+db_password = "CHANGE_ME_USE_A_STRONG_PASSWORD"
+
+# paste your ~/.ssh/id_rsa.pub content here
+ssh_public_key = "ssh-rsa AAAA..."
+
+github_repo = "logancooper/cooper-coffee-co"

@@ -1,0 +1,191 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+# Minimal permissions — only request what each job needs
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  test-backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: backend/go.sum
+
+      - name: Download modules
+        run: go mod download
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -timeout 5m ./...
+
+  lint-frontend:
+    name: Frontend Lint + Type Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+  build-push:
+    name: Build & Push to ECR
+    needs: [test-backend, lint-frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # Required for OIDC
+      contents: read
+
+    outputs:
+      image_tag: ${{ steps.meta.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Image tag
+        id: meta
+        run: echo "tag=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & push backend
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          docker build -t "$REGISTRY/roastery-backend:$TAG" ./backend
+          docker push "$REGISTRY/roastery-backend:$TAG"
+          # Keep latest for convenience
+          docker tag "$REGISTRY/roastery-backend:$TAG" "$REGISTRY/roastery-backend:latest"
+          docker push "$REGISTRY/roastery-backend:latest"
+
+      - name: Build & push frontend
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_API_URL=${{ vars.BACKEND_URL }} \
+            --build-arg NEXT_PUBLIC_COGNITO_USER_POOL_ID=${{ vars.COGNITO_USER_POOL_ID }} \
+            --build-arg NEXT_PUBLIC_COGNITO_CLIENT_ID=${{ vars.COGNITO_CLIENT_ID }} \
+            --build-arg NEXT_PUBLIC_CLOUDFRONT_URL=${{ vars.CLOUDFRONT_URL }} \
+            -t "$REGISTRY/roastery-frontend:$TAG" ./frontend
+          docker push "$REGISTRY/roastery-frontend:$TAG"
+          docker tag "$REGISTRY/roastery-frontend:$TAG" "$REGISTRY/roastery-frontend:latest"
+          docker push "$REGISTRY/roastery-frontend:latest"
+
+  deploy:
+    name: Deploy to EC2
+    needs: build-push
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Deploy via SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_IP: ${{ vars.EC2_IP }}
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          TAG: ${{ needs.build-push.outputs.image_tag }}
+        run: |
+          echo "$SSH_PRIVATE_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+
+          scp -i /tmp/deploy_key -o StrictHostKeyChecking=no \
+            docker-compose.prod.yml \
+            ec2-user@"$EC2_IP":/app/docker-compose.prod.yml
+
+          ssh -i /tmp/deploy_key -o StrictHostKeyChecking=no ec2-user@"$EC2_IP" \
+            "cd /app && \
+             export ECR_BACKEND_IMAGE=${REGISTRY}/roastery-backend:${TAG} && \
+             export ECR_FRONTEND_IMAGE=${REGISTRY}/roastery-frontend:${TAG} && \
+             export AWS_REGION=${{ env.AWS_REGION }} && \
+             export DB_SECRET_NAME=${{ vars.DB_SECRET_NAME }} && \
+             export S3_BUCKET=${{ vars.S3_BUCKET }} && \
+             export CLOUDFRONT_BASE_URL=${{ vars.CLOUDFRONT_URL }} && \
+             export COGNITO_ISSUER=${{ vars.COGNITO_ISSUER }} && \
+             export BACKEND_URL=${{ vars.BACKEND_URL }} && \
+             aws ecr get-login-password --region ${{ env.AWS_REGION }} | \
+               docker login --username AWS --password-stdin ${REGISTRY} && \
+             docker compose -f docker-compose.prod.yml pull && \
+             docker compose -f docker-compose.prod.yml up -d --remove-orphans"
+
+          rm -f /tmp/deploy_key
+
+  healthcheck:
+    name: Health Check
+    needs: deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Wait for service to be ready
+        env:
+          EC2_IP: ${{ vars.EC2_IP }}
+        run: |
+          echo "Waiting for backend health check..."
+          for i in $(seq 1 10); do
+            status=$(curl -s -o /dev/null -w "%{http_code}" "http://${EC2_IP}:8080/health" || echo "000")
+            echo "Attempt $i: HTTP $status"
+            if [ "$status" = "200" ]; then
+              echo "Health check passed"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Health check failed after 10 attempts"
+          exit 1
