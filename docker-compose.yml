@@ -18,7 +18,7 @@ services:
   localstack:
     image: localstack/localstack:3
     environment:
-      SERVICES: s3,cognito-idp
+      SERVICES: s3
       DEFAULT_REGION: us-east-1
       AWS_DEFAULT_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
@@ -42,11 +42,9 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       AWS_DEFAULT_REGION: us-east-1
-    entrypoint: >
-      sh -c "
-        aws --endpoint-url=http://localstack:4566 s3 mb s3://product-images --region us-east-1 || true &&
-        echo 'LocalStack S3 bucket created'
-      "
+    volumes:
+      - ./scripts:/scripts:ro
+    entrypoint: ["sh", "/scripts/localstack-init.sh"]
 
   flyway:
     image: flyway/flyway:10
@@ -79,6 +77,7 @@ services:
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
       AWS_ENDPOINT_URL: http://localstack:4566
+      AWS_S3_PRESIGN_ENDPOINT: http://localhost:4566
       S3_BUCKET: product-images
       # CloudFront base is LocalStack S3 URL in dev
       CLOUDFRONT_BASE_URL: http://localhost:4566/product-images
@@ -96,6 +95,7 @@ services:
         NEXT_PUBLIC_COGNITO_USER_POOL_ID: us-east-1_local
         NEXT_PUBLIC_COGNITO_CLIENT_ID: local_client
         NEXT_PUBLIC_CLOUDFRONT_URL: http://localhost:4566/product-images
+        NEXT_PUBLIC_AUTH_MODE: stub
     depends_on:
       backend:
         condition: service_started

@@ -70,14 +70,19 @@ func (r *pgxRepository) List(ctx context.Context, params ListParams) ([]Product,
 }
 
 func (r *pgxRepository) GetByIDOrSlug(ctx context.Context, idOrSlug string) (*Product, error) {
-	row := r.pool.QueryRow(ctx, `
-		SELECT id, name, slug, origin, roast_level, description,
-		       price_cents, stock_quantity, image_url, is_featured,
-		       deleted_at, created_at, updated_at
-		FROM products
-		WHERE deleted_at IS NULL
-		  AND (id = $1::uuid OR slug = $1)
-	`, idOrSlug)
+	const cols = `SELECT id, name, slug, origin, roast_level, description,
+		price_cents, stock_quantity, image_url, is_featured,
+		deleted_at, created_at, updated_at
+		FROM products WHERE deleted_at IS NULL`
+
+	// Split UUID vs slug to avoid type-inference conflict ($1::uuid makes PostgreSQL
+	// infer the parameter as UUID, breaking the OR slug = $1 text comparison).
+	var row pgx.Row
+	if id, err := uuid.Parse(idOrSlug); err == nil {
+		row = r.pool.QueryRow(ctx, cols+" AND id = $1", id)
+	} else {
+		row = r.pool.QueryRow(ctx, cols+" AND slug = $1", idOrSlug)
+	}
 
 	p, err := scanProduct(row)
 	if err != nil {

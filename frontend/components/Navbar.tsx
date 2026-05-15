@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { getAuthUser, signOut, isAdmin } from "@/lib/auth";
 
@@ -23,35 +24,51 @@ export default function Navbar() {
   }
 
   return (
-    <nav className="border-b border-espresso-200 bg-white">
-      <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-        <Link href="/" className="font-serif text-xl font-bold text-espresso-900">
-          Cooper Coffee Co.
+    <header className="bg-white shadow-sm border-b-4 border-espresso-700">
+      <div className="max-w-6xl mx-auto px-6 h-32 flex items-center justify-between">
+        <Link href="/" className="flex items-center transition-transform hover:scale-105">
+          <Image
+            src="/logo.png"
+            alt="Cooper Coffee Co."
+            width={120}
+            height={120}
+            className="object-contain"
+            priority
+          />
         </Link>
 
-        <div className="flex items-center gap-6 text-sm">
-          <Link href="/products" className="text-espresso-600 hover:text-espresso-900 transition-colors">
+        <nav className="flex items-center gap-8 text-base font-semibold tracking-wide">
+          <Link
+            href="/products"
+            className="text-espresso-900 hover:text-espresso-600 transition-colors uppercase text-sm"
+          >
             Shop
           </Link>
           {admin && (
-            <Link href="/admin/products" className="text-espresso-600 hover:text-espresso-900 transition-colors">
+            <Link
+              href="/admin/products"
+              className="text-espresso-900 hover:text-espresso-600 transition-colors uppercase text-sm"
+            >
               Admin
             </Link>
           )}
           {user ? (
             <button
               onClick={handleSignOut}
-              className="text-espresso-600 hover:text-espresso-900 transition-colors"
+              className="text-espresso-900 hover:text-espresso-600 transition-colors uppercase text-sm"
             >
               Sign out
             </button>
           ) : (
-            <Link href="/login" className="bg-espresso-800 text-white px-4 py-2 rounded-full hover:bg-espresso-700 transition-colors">
+            <Link
+              href="/login"
+              className="bg-espresso-700 text-white px-6 py-2.5 rounded-full hover:bg-espresso-600 transition-all shadow-md hover:shadow-lg uppercase text-sm tracking-wide"
+            >
               Sign in
             </Link>
           )}
-        </div>
+        </nav>
       </div>
-    </nav>
+    </header>
   );
 }

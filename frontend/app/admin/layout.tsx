@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { getAuthUser, isAdmin, signOut, configureAmplify } from "@/lib/auth";
 
 configureAmplify();
@@ -43,25 +44,38 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="min-h-screen bg-espresso-50">
-      <nav className="bg-espresso-900 text-espresso-100">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-6 text-sm">
-            <Link href="/" className="font-serif font-semibold text-white hover:text-espresso-200 transition-colors">
-              Cooper Coffee Co.
+      <header className="bg-white shadow-md">
+        {/* Admin-mode signal stripe */}
+        <div className="bg-espresso-900 text-white text-center py-1.5 text-xs uppercase tracking-[0.25em] font-semibold">
+          Admin Console
+        </div>
+        <div className="max-w-6xl mx-auto px-6 h-32 flex items-center justify-between border-b-4 border-espresso-700">
+          <div className="flex items-center gap-8">
+            <Link href="/" className="flex items-center transition-transform hover:scale-105">
+              <Image
+                src="/logo.png"
+                alt="Cooper Coffee Co."
+                width={120}
+                height={120}
+                className="object-contain"
+                priority
+              />
             </Link>
-            <span className="text-espresso-500">|</span>
-            <Link href="/admin/products" className="hover:text-white transition-colors">
+            <Link
+              href="/admin/products"
+              className="text-sm font-semibold uppercase tracking-wide text-espresso-900 hover:text-espresso-600 transition-colors"
+            >
               Products
             </Link>
           </div>
           <button
             onClick={handleSignOut}
-            className="text-sm text-espresso-400 hover:text-white transition-colors"
+            className="text-sm font-semibold uppercase tracking-wide text-espresso-900 hover:text-espresso-600 transition-colors"
           >
             Sign out
           </button>
         </div>
-      </nav>
+      </header>
       <main className="max-w-6xl mx-auto px-4 py-8">{children}</main>
     </div>
   );

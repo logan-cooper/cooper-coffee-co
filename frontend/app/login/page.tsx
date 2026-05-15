@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { signIn, configureAmplify } from "@/lib/auth";
 
@@ -32,11 +33,11 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-espresso-50 px-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-sm p-8 space-y-6">
-        <div className="text-center space-y-1">
-          <Link href="/" className="font-serif text-2xl font-bold text-espresso-900">
-            Cooper Coffee Co.
+        <div className="text-center space-y-3">
+          <Link href="/" className="flex justify-center">
+            <Image src="/logo.png" alt="Cooper Coffee Co." width={140} height={140} className="object-contain" priority />
           </Link>
-          <p className="text-espresso-500 text-sm">Sign in to your account</p>
+          <p className="text-espresso-500 text-sm uppercase tracking-widest font-medium">Sign in to your account</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

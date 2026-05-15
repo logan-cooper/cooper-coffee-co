@@ -11,11 +11,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
 
 	"github.com/logancooper/roastery/backend/internal/auth"
 	"github.com/logancooper/roastery/backend/internal/db"
@@ -92,7 +94,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	s3Client := s3.NewFromConfig(awsCfg)
+	// Locally, presigned URLs must point at the browser-reachable LocalStack host
+	// (localhost:4566) and use path-style so the bucket isn't put into the hostname.
+	// In prod, AWS_S3_PRESIGN_ENDPOINT is unset and the SDK defaults handle real S3.
+	s3Client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+		if ep := os.Getenv("AWS_S3_PRESIGN_ENDPOINT"); ep != "" {
+			o.BaseEndpoint = aws.String(ep)
+			o.UsePathStyle = true
+		}
+	})
 	presignClient := s3.NewPresignClient(s3Client)
 
 	// Auth provider
@@ -105,6 +115,14 @@ func main() {
 
 	// Router
 	r := chi.NewRouter()
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"http://localhost:3000"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-ID"},
+		ExposedHeaders:   []string{"X-Request-ID"},
+		AllowCredentials: false,
+		MaxAge:           300,
+	}))
 	r.Use(chimiddleware.Recoverer)
 	r.Use(apimiddleware.RequestID)
 	r.Use(apimiddleware.Logger(logger))

@@ -2,8 +2,11 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
 
 	jwtmiddleware "github.com/auth0/go-jwt-middleware/v2"
 	"github.com/auth0/go-jwt-middleware/v2/jwks"
@@ -75,8 +78,19 @@ func authErrorHandler(w http.ResponseWriter, r *http.Request, err error) {
 func RequireAuth(p *Provider) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if p.jwtMiddleware == nil {
-			// No-op: COGNITO_ISSUER not set in local dev
-			return next
+			// Local dev only (COGNITO_ISSUER unset): decode the Bearer payload without
+			// signature verification and inject claims so RequireAdmin works. This branch
+			// is unreachable in prod because COGNITO_ISSUER is always set there.
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				claims := decodeStubBearer(r)
+				if claims != nil {
+					ctx := context.WithValue(r.Context(), claimsKey, claims)
+					ctx = apimiddleware.WithUserID(ctx, claims.RegisteredClaims.Subject)
+					next.ServeHTTP(w, r.WithContext(ctx))
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
 		}
 
 		return p.jwtMiddleware.CheckJWT(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +107,39 @@ func RequireAuth(p *Provider) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		}))
+	}
+}
+
+// decodeStubBearer extracts groups + subject from a Bearer token's payload without
+// verifying its signature. Local-dev only — see RequireAuth's no-op branch.
+func decodeStubBearer(r *http.Request) *validator.ValidatedClaims {
+	header := r.Header.Get("Authorization")
+	if !strings.HasPrefix(header, "Bearer ") {
+		return nil
+	}
+	token := strings.TrimPrefix(header, "Bearer ")
+	parts := strings.Split(token, ".")
+	if len(parts) < 2 {
+		return nil
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		// Try standard base64 as a fallback (some clients pad)
+		payloadBytes, err = base64.StdEncoding.DecodeString(parts[1])
+		if err != nil {
+			return nil
+		}
+	}
+	var payload struct {
+		Sub    string   `json:"sub"`
+		Groups []string `json:"cognito:groups"`
+	}
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return nil
+	}
+	return &validator.ValidatedClaims{
+		RegisteredClaims: validator.RegisteredClaims{Subject: payload.Sub},
+		CustomClaims:     &CustomClaims{Groups: payload.Groups},
 	}
 }
 
