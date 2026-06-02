@@ -151,7 +151,7 @@ resource "aws_instance" "main" {
   }))
 
   root_block_device {
-    volume_size = 20
+    volume_size = 30
     volume_type = "gp3"
     encrypted   = true
   }

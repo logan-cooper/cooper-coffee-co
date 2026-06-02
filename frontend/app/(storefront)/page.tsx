@@ -82,54 +82,14 @@ export default async function HomePage() {
 
           {/* Florida map */}
           <div className="bg-espresso-50 rounded-2xl p-8 border border-espresso-200 shadow-sm">
-            <svg viewBox="0 0 420 520" className="w-full h-auto" xmlns="http://www.w3.org/2000/svg">
-              {/* Accurate Florida outline — panhandle, Big Bend, peninsula, Keys */}
-              <path
-                d="M 28,88 L 72,73 L 110,70 L 150,60 L 188,54 L 225,53 L 268,61 L 290,70
-                   L 298,98 L 310,138 L 326,178 L 320,220
-                   C 312,260 300,300 290,338
-                   L 280,375 L 268,408 L 252,428
-                   L 232,442 L 205,450 L 178,448 L 155,438 L 138,425
-                   C 126,410 122,390 125,368
-                   L 130,345 L 136,322 L 142,300 L 148,280
-                   C 152,270 162,260 175,254 L 192,252
-                   C 194,262 185,275 168,282 L 152,288
-                   L 145,272 L 138,252 L 130,228
-                   C 118,200 105,170 94,144
-                   L 78,118 L 55,95 L 28,88 Z"
-                fill="#fdf0f0"
-                stroke="#8c1c1c"
-                strokeWidth="2.5"
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-
-              {/* Tampa star — west coast, Tampa Bay head */}
-              <g transform="translate(192, 252)">
-                <circle r="18" fill="#8c1c1c" opacity="0.15" />
-                <polygon
-                  points="0,-12 3.5,-4 12,-4 5.5,2 7.8,10 0,5.5 -7.8,10 -5.5,2 -12,-4 -3.5,-4"
-                  fill="#8c1c1c"
-                  stroke="#3d0a0a"
-                  strokeWidth="1"
-                  strokeLinejoin="round"
-                />
-              </g>
-
-              {/* Coffee cup — inland from Tampa */}
-              <g transform="translate(238, 242)">
-                <path d="M -5 -12 Q -3 -16 -5 -19" fill="none" stroke="#8c1c1c" strokeWidth="1.6" strokeLinecap="round" />
-                <path d="M 0 -12 Q 2 -16 0 -19" fill="none" stroke="#8c1c1c" strokeWidth="1.6" strokeLinecap="round" />
-                <path d="M 5 -12 Q 7 -16 5 -19" fill="none" stroke="#8c1c1c" strokeWidth="1.6" strokeLinecap="round" />
-                <path d="M -10 -10 L -10 4 Q -10 9 -5 9 L 5 9 Q 10 9 10 4 L 10 -10 Z" fill="#8c1c1c" />
-                <path d="M 10 -5 Q 17 -5 17 0 Q 17 5 10 5" fill="none" stroke="#8c1c1c" strokeWidth="2.2" />
-                <ellipse cx="0" cy="11" rx="14" ry="2.2" fill="#3d0a0a" />
-              </g>
-
-              {/* Tampa label */}
-              <text x="192" y="292" textAnchor="middle" fontFamily="Georgia, serif" fontSize="16" fill="#3d0a0a" fontWeight="700">Tampa</text>
-              <text x="192" y="308" textAnchor="middle" fontFamily="sans-serif" fontSize="9" fill="#8c1c1c" letterSpacing="2">OUR ROASTERY</text>
-            </svg>
+            <Image
+              src="/florida.png"
+              alt="Florida — Cooper Coffee Co. is roasted in Tampa"
+              width={600}
+              height={600}
+              className="w-full h-auto object-contain"
+              priority
+            />
           </div>
         </div>
       </section>
