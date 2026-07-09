@@ -1,6 +1,15 @@
 import { getIdToken } from "./auth";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+// Server components render inside the frontend container, where the
+// browser-facing URL (localhost:8080) does not reach the backend. Compose
+// sets API_URL_INTERNAL to the backend service's network address; the
+// browser keeps using the public URL.
+const API_URL =
+  typeof window === "undefined"
+    ? process.env.API_URL_INTERNAL ?? PUBLIC_API_URL
+    : PUBLIC_API_URL;
 
 export class APIError extends Error {
   constructor(
@@ -34,7 +43,11 @@ async function fetchAPI<T>(
     }
   }
 
-  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  // Storefront data (stock, prices, featured flags) must reflect the live DB.
+  // A bare server-side fetch would land in Next's persistent Data Cache and
+  // replay stale product data across renders, so opt every API call out of
+  // caching. Callers can still override via options.
+  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", ...options, headers });
 
   if (!res.ok) {
     let code = "UNKNOWN_ERROR";
@@ -107,6 +120,48 @@ export async function listProducts(params?: {
 
 export async function getProduct(idOrSlug: string): Promise<Product> {
   return fetchAPI<Product>(`/products/${idOrSlug}`);
+}
+
+// ── Orders (authenticated) ─────────────────────────────────────────────────
+
+export interface OrderItem {
+  product_id: string;
+  quantity: number;
+  unit_price_cents: number;
+  line_total_cents: number;
+}
+
+export interface Order {
+  id: string;
+  items: OrderItem[];
+  total_cents: number;
+  status: string;
+  created_at: string;
+}
+
+export interface CreateOrderPayload {
+  items: { product_id: string; quantity: number }[];
+}
+
+/**
+ * Places an order exactly once per idempotency key: double-clicks and retries
+ * that resend the same key return the already-created order instead of
+ * purchasing again. Generate one key per purchase intent (crypto.randomUUID())
+ * and reuse it across retries of that same intent.
+ */
+export async function createOrder(
+  payload: CreateOrderPayload,
+  idempotencyKey: string,
+): Promise<Order> {
+  return fetchAPI<Order>(
+    "/orders",
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    },
+    true,
+  );
 }
 
 // ── Admin API (authenticated) ──────────────────────────────────────────────

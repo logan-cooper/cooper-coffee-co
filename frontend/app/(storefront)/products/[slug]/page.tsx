@@ -1,21 +1,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getProduct, listProducts, formatPrice } from "@/lib/api";
+import { getProduct, formatPrice } from "@/lib/api";
+import AddToCartButton from "@/components/AddToCartButton";
 
 interface Props {
   params: { slug: string };
 }
 
-// Generate static paths for all active products at build time
-export async function generateStaticParams() {
-  try {
-    const { data } = await listProducts({ limit: 100 });
-    return data.map((p) => ({ slug: p.slug }));
-  } catch {
-    return [];
-  }
-}
+// Render per request: the page gates the buy button on live stock, so it
+// must never be served from the build-time or on-demand static cache.
+export const dynamic = "force-dynamic";
 
 export default async function ProductPage({ params }: Props) {
   const product = await getProduct(params.slug).catch(() => null);
@@ -86,13 +81,7 @@ export default async function ProductPage({ params }: Props) {
           {product.stock_quantity === 0 ? (
             <p className="text-red-500 text-sm">Out of stock</p>
           ) : (
-            <button
-              className="w-full bg-espresso-800 hover:bg-espresso-700 text-white py-4 rounded-full font-medium text-lg transition-colors"
-              disabled
-              title="Cart coming soon"
-            >
-              Add to cart
-            </button>
+            <AddToCartButton product={product} />
           )}
 
           <p className="text-xs text-espresso-400">

@@ -23,6 +23,7 @@ import (
 	"github.com/logancooper/roastery/backend/internal/db"
 	"github.com/logancooper/roastery/backend/internal/health"
 	apimiddleware "github.com/logancooper/roastery/backend/internal/middleware"
+	"github.com/logancooper/roastery/backend/internal/orders"
 	"github.com/logancooper/roastery/backend/internal/products"
 )
 
@@ -113,12 +114,16 @@ func main() {
 	imageService := products.NewImageService(presignClient, cfg.S3Bucket, cfg.CloudFrontBaseURL)
 	productService := products.NewService(productRepo)
 
+	// Order dependencies
+	orderRepo := orders.NewRepository(pool)
+	orderService := orders.NewService(orderRepo)
+
 	// Router
 	r := chi.NewRouter()
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"http://localhost:3000"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-ID"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"},
 		ExposedHeaders:   []string{"X-Request-ID"},
 		AllowCredentials: false,
 		MaxAge:           300,
@@ -131,6 +136,10 @@ func main() {
 
 	r.Route("/products", func(r chi.Router) {
 		products.RegisterRoutes(r, productService, imageService, authProvider)
+	})
+
+	r.Route("/orders", func(r chi.Router) {
+		orders.RegisterRoutes(r, orderService, authProvider)
 	})
 
 	srv := &http.Server{

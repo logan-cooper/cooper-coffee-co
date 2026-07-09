@@ -4,6 +4,10 @@ import { listProducts } from "@/lib/api";
 import ProductCard from "@/components/ProductCard";
 
 // This is a server component — runs at request time, crawlable by search engines.
+// force-dynamic keeps it out of the build-time static cache, where the API is
+// unreachable and an empty featured list would be baked in.
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const { data: featured } = await listProducts({ roast_level: undefined, limit: 6 })
     .then((res) => ({ data: res.data.filter((p) => p.is_featured) }))

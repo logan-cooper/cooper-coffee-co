@@ -44,6 +44,9 @@ services:
       - backend
     environment:
       NEXT_PUBLIC_API_URL: ${BACKEND_URL}
+      # Server-side fetches stay on the compose network instead of going
+      # out through the public backend URL.
+      API_URL_INTERNAL: http://backend:8080
     logging:
       driver: awslogs
       options:

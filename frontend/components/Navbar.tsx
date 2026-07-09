@@ -4,10 +4,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { getAuthUser, signOut, isAdmin } from "@/lib/auth";
+import { useCart, cartCount } from "@/lib/cart";
 
 export default function Navbar() {
   const [user, setUser] = useState<{ username: string } | null>(null);
   const [admin, setAdmin] = useState(false);
+  const itemCount = cartCount(useCart());
 
   useEffect(() => {
     getAuthUser().then((u) => {
@@ -43,6 +45,17 @@ export default function Navbar() {
             className="text-espresso-900 hover:text-espresso-600 transition-colors uppercase text-sm"
           >
             Shop
+          </Link>
+          <Link
+            href="/cart"
+            className="relative text-espresso-900 hover:text-espresso-600 transition-colors uppercase text-sm"
+          >
+            Cart
+            {itemCount > 0 && (
+              <span className="absolute -top-2 -right-4 bg-espresso-700 text-white text-xs rounded-full min-w-5 h-5 px-1 flex items-center justify-center">
+                {itemCount}
+              </span>
+            )}
           </Link>
           {admin && (
             <Link

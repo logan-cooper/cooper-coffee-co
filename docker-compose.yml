@@ -96,6 +96,10 @@ services:
         NEXT_PUBLIC_COGNITO_CLIENT_ID: local_client
         NEXT_PUBLIC_CLOUDFRONT_URL: http://localhost:4566/product-images
         NEXT_PUBLIC_AUTH_MODE: stub
+    environment:
+      # Server-side fetches run inside this container and must use the
+      # compose network address, not the browser-facing localhost URL.
+      API_URL_INTERNAL: http://backend:8080
     depends_on:
       backend:
         condition: service_started

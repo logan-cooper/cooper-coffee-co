@@ -9,9 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/logancooper/roastery/backend/internal/products"
 )
@@ -31,9 +29,10 @@ func setupTestDB(t *testing.T) *pgxpool.Pool {
 		postgres.WithDatabase("coffee_test"),
 		postgres.WithUsername("coffee"),
 		postgres.WithPassword("coffee"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").AsRegexp(),
-		),
+		// Postgres logs "ready to accept connections" once during initdb's
+		// bootstrap server, then restarts; BasicWaitStrategies waits for the
+		// second occurrence plus a listening port.
+		postgres.BasicWaitStrategies(),
 	)
 	if err != nil {
 		t.Fatalf("start postgres container: %v", err)
@@ -131,10 +130,17 @@ func TestList_CursorPagination_NoSkipNoDuplicate(t *testing.T) {
 		t.Fatal("expected non-empty cursor after page 1")
 	}
 
-	// Insert a product between cursor1 and the remaining items.
-	// Since we ORDER BY id (UUID), we insert and it should appear in the correct cursor position.
+	// Insert a product after the cursor position with an explicit maximal ID.
+	// makeProduct's random UUID would land before cursor1 ~1/3 of the time and
+	// be (correctly) excluded from later pages, making the test flaky.
 	// The key test: page 2 fetched with cursor must not contain duplicates or skip the new item.
-	_ = makeProduct(t, repo, "fff-inserted-between")
+	_, err = pool.Exec(ctx, `
+		INSERT INTO products (id, name, slug, origin, roast_level, description, price_cents)
+		VALUES ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'Inserted Between', 'fff-inserted-between', 'Ethiopia', 'light', '', 1500)
+	`)
+	if err != nil {
+		t.Fatalf("insert between product: %v", err)
+	}
 
 	// Page 2: using cursor from page 1
 	page2, cursor2, err := repo.List(ctx, products.ListParams{Cursor: cursor1, Limit: 2})

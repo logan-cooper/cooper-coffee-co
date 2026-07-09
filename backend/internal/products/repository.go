@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/logancooper/roastery/backend/internal/audit"
 )
 
 var ErrNotFound = errors.New("product not found")
@@ -94,86 +96,122 @@ func (r *pgxRepository) GetByIDOrSlug(ctx context.Context, idOrSlug string) (*Pr
 	return p, nil
 }
 
-func (r *pgxRepository) Create(ctx context.Context, req CreateProductRequest) (*Product, error) {
-	row := r.pool.QueryRow(ctx, `
-		INSERT INTO products (name, slug, origin, roast_level, description,
-		                      price_cents, stock_quantity, is_featured)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		RETURNING id, name, slug, origin, roast_level, description,
-		          price_cents, stock_quantity, image_url, is_featured,
-		          deleted_at, created_at, updated_at
-	`,
-		req.Name, req.Slug, req.Origin, req.RoastLevel, req.Description,
-		req.PriceCents, req.StockQuantity, req.IsFeatured,
-	)
-
-	p, err := scanProduct(row)
+// inAuditedTx runs fn inside a transaction stamped with the acting user and
+// request ID, so the audit_log triggers can attribute the write.
+func (r *pgxRepository) inAuditedTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("create product: %w", err)
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+
+	if err := audit.SetContext(ctx, tx, ""); err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (r *pgxRepository) Create(ctx context.Context, req CreateProductRequest) (*Product, error) {
+	var p *Product
+	err := r.inAuditedTx(ctx, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
+			INSERT INTO products (name, slug, origin, roast_level, description,
+			                      price_cents, stock_quantity, is_featured)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			RETURNING id, name, slug, origin, roast_level, description,
+			          price_cents, stock_quantity, image_url, is_featured,
+			          deleted_at, created_at, updated_at
+		`,
+			req.Name, req.Slug, req.Origin, req.RoastLevel, req.Description,
+			req.PriceCents, req.StockQuantity, req.IsFeatured,
+		)
+
+		var err error
+		if p, err = scanProduct(row); err != nil {
+			return fmt.Errorf("create product: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return p, nil
 }
 
 func (r *pgxRepository) Update(ctx context.Context, id uuid.UUID, req UpdateProductRequest) (*Product, error) {
-	row := r.pool.QueryRow(ctx, `
-		UPDATE products SET
-		  name           = COALESCE($2, name),
-		  slug           = COALESCE($3, slug),
-		  origin         = COALESCE($4, origin),
-		  roast_level    = COALESCE($5, roast_level),
-		  description    = COALESCE($6, description),
-		  price_cents    = COALESCE($7, price_cents),
-		  stock_quantity = COALESCE($8, stock_quantity),
-		  image_url      = COALESCE($9, image_url),
-		  is_featured    = COALESCE($10, is_featured),
-		  updated_at     = NOW()
-		WHERE id = $1 AND deleted_at IS NULL
-		RETURNING id, name, slug, origin, roast_level, description,
-		          price_cents, stock_quantity, image_url, is_featured,
-		          deleted_at, created_at, updated_at
-	`,
-		id,
-		req.Name, req.Slug, req.Origin, (*string)(req.RoastLevel),
-		req.Description, req.PriceCents, req.StockQuantity,
-		req.ImageURL, req.IsFeatured,
-	)
+	var p *Product
+	err := r.inAuditedTx(ctx, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
+			UPDATE products SET
+			  name           = COALESCE($2, name),
+			  slug           = COALESCE($3, slug),
+			  origin         = COALESCE($4, origin),
+			  roast_level    = COALESCE($5, roast_level),
+			  description    = COALESCE($6, description),
+			  price_cents    = COALESCE($7, price_cents),
+			  stock_quantity = COALESCE($8, stock_quantity),
+			  image_url      = COALESCE($9, image_url),
+			  is_featured    = COALESCE($10, is_featured),
+			  updated_at     = NOW()
+			WHERE id = $1 AND deleted_at IS NULL
+			RETURNING id, name, slug, origin, roast_level, description,
+			          price_cents, stock_quantity, image_url, is_featured,
+			          deleted_at, created_at, updated_at
+		`,
+			id,
+			req.Name, req.Slug, req.Origin, (*string)(req.RoastLevel),
+			req.Description, req.PriceCents, req.StockQuantity,
+			req.ImageURL, req.IsFeatured,
+		)
 
-	p, err := scanProduct(row)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrNotFound
+		var err error
+		if p, err = scanProduct(row); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("update product: %w", err)
 		}
-		return nil, fmt.Errorf("update product: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return p, nil
 }
 
 func (r *pgxRepository) SoftDelete(ctx context.Context, id uuid.UUID) error {
-	result, err := r.pool.Exec(ctx,
-		`UPDATE products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
-		id,
-	)
-	if err != nil {
-		return fmt.Errorf("soft delete: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return r.inAuditedTx(ctx, func(tx pgx.Tx) error {
+		result, err := tx.Exec(ctx,
+			`UPDATE products SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+			id,
+		)
+		if err != nil {
+			return fmt.Errorf("soft delete: %w", err)
+		}
+		if result.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (r *pgxRepository) UpdateImageURL(ctx context.Context, id uuid.UUID, imageURL string) error {
-	result, err := r.pool.Exec(ctx,
-		`UPDATE products SET image_url = $2, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
-		id, imageURL,
-	)
-	if err != nil {
-		return fmt.Errorf("update image url: %w", err)
-	}
-	if result.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return r.inAuditedTx(ctx, func(tx pgx.Tx) error {
+		result, err := tx.Exec(ctx,
+			`UPDATE products SET image_url = $2, updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`,
+			id, imageURL,
+		)
+		if err != nil {
+			return fmt.Errorf("update image url: %w", err)
+		}
+		if result.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 // scanProducts collects all rows from a multi-row query.
